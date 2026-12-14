@@ -1,0 +1,26 @@
+{
+  "name": "own_server",
+  "version": "1.0.0",
+  "description": "Real-time GPS/Asset tracking server with Express, Socket.IO, and SQLite",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "keywords": [
+    "tracking",
+    "gps",
+    "express",
+    "socket.io",
+    "sqlite"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "node-cron": "^4.6.0",
+    "socket.io": "^4.8.4"
+  }
+}
