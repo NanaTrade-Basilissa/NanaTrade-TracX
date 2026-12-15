@@ -6,11 +6,13 @@ const config = require('../config/env');
  * Starts background cron jobs for device offline detection and log retention.
  */
 function startScheduledJobs(io) {
-  // Mark devices offline if no update received in the last 5 minutes
+  // Mark devices offline if no update received within OFFLINE_TIMEOUT_MINUTES
   const staleTask = cron.schedule('* * * * *', () => {
     try {
       const db = getDb();
-      const cutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const cutoff = new Date(
+        Date.now() - config.offlineTimeoutMinutes * 60 * 1000
+      ).toISOString();
       const staleDevices = db
         .prepare(`SELECT id FROM devices WHERE status = 'online' AND last_seen_at < ?`)
         .all(cutoff);

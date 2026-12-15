@@ -31,6 +31,14 @@ function startTeltonikaServer({ port, host, io }) {
           // Accept IMEI
           socket.write(Buffer.from([0x01]));
           console.log(`[teltonika] Tracker connected: ${imei}`);
+
+          const device = trackingService.recordHeartbeat({
+            deviceId: imei,
+            name: `Teltonika ${imei}`,
+            type: 'teltonika',
+          });
+          io.emit('device:status', { id: imei, status: 'online' });
+          io.emit('device:updated', device);
         }
 
         // Step 2: Process one or more complete AVL packets in buffer
@@ -43,10 +51,21 @@ function startTeltonikaServer({ port, host, io }) {
           buffer = buffer.slice(packetLength);
 
           const { recordCount, records } = parseAvlPacket(packet);
+          const orderedRecords = [...records].sort(
+            (a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)
+          );
 
-          for (const rec of records) {
-            // Skip unfixed (0, 0) coordinates when tracker has no GPS lock
+          for (const rec of orderedRecords) {
+            // Keep connected/unfixed trackers online with refreshed telemetry without logging (0, 0)
             if (rec.lat === 0 && rec.lng === 0 && rec.satellites === 0) {
+              const device = trackingService.recordHeartbeat({
+                deviceId: imei,
+                name: `Teltonika ${imei}`,
+                type: 'teltonika',
+                telemetry: rec.telemetry,
+              });
+              io.emit('device:status', { id: imei, status: 'online' });
+              io.emit('device:updated', device);
               continue;
             }
 

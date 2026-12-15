@@ -22,6 +22,7 @@ function formatDevice(row) {
     name: row.name,
     type: row.type,
     status: row.status,
+    lastSeenAt: row.last_seen_at,
     lastLocation:
       row.last_lat !== null && row.last_lng !== null
         ? {
@@ -122,6 +123,11 @@ function recordLocation({
   const timestamp = recordedAt ? new Date(recordedAt).toISOString() : now;
   const serializedTelemetry = telemetry ? JSON.stringify(telemetry) : null;
 
+  const latestLog = db
+    .prepare('SELECT recorded_at FROM location_logs WHERE device_id = ? ORDER BY recorded_at DESC LIMIT 1')
+    .get(deviceId);
+  const isLatestPosition = !latestLog || timestamp >= latestLog.recorded_at;
+
   const existing = db.prepare('SELECT id FROM devices WHERE id = ?').get(deviceId);
   if (!existing) {
     db.prepare(`
@@ -137,12 +143,12 @@ function recordLocation({
       lng,
       speed,
       heading,
-      timestamp,
+      now,
       serializedTelemetry,
       now,
       now
     );
-  } else {
+  } else if (isLatestPosition) {
     db.prepare(`
       UPDATE devices SET
         status = 'online',
@@ -154,7 +160,16 @@ function recordLocation({
         telemetry = COALESCE(?, telemetry),
         updated_at = ?
       WHERE id = ?
-    `).run(lat, lng, speed, heading, timestamp, serializedTelemetry, now, deviceId);
+    `).run(lat, lng, speed, heading, now, serializedTelemetry, now, deviceId);
+  } else {
+    // Older buffered record arrived out of order: keep newer coordinates/telemetry
+    db.prepare(`
+      UPDATE devices SET
+        status = 'online',
+        last_seen_at = ?,
+        updated_at = ?
+      WHERE id = ?
+    `).run(now, now, deviceId);
   }
 
   const insertResult = db.prepare(`
@@ -175,6 +190,35 @@ function recordLocation({
     telemetry,
     recordedAt: timestamp,
   };
+}
+
+/**
+ * Marks a device online and refreshes its last_seen_at (and optional telemetry)
+ * without overwriting its last known valid GPS coordinates.
+ */
+function recordHeartbeat({ deviceId, name, type = 'teltonika', telemetry = null }) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const serializedTelemetry = telemetry ? JSON.stringify(telemetry) : null;
+
+  const existing = db.prepare('SELECT id FROM devices WHERE id = ?').get(deviceId);
+  if (!existing) {
+    db.prepare(`
+      INSERT INTO devices (id, name, type, status, last_seen_at, telemetry, created_at, updated_at)
+      VALUES (?, ?, ?, 'online', ?, ?, ?, ?)
+    `).run(deviceId, name || deviceId, type, now, serializedTelemetry, now, now);
+  } else {
+    db.prepare(`
+      UPDATE devices SET
+        status = 'online',
+        last_seen_at = ?,
+        telemetry = COALESCE(?, telemetry),
+        updated_at = ?
+      WHERE id = ?
+    `).run(now, serializedTelemetry, now, deviceId);
+  }
+
+  return getDeviceById(deviceId);
 }
 
 /**
@@ -217,5 +261,6 @@ module.exports = {
   getDeviceById,
   deleteDevice,
   recordLocation,
+  recordHeartbeat,
   getLocationHistory,
 };
