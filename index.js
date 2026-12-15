@@ -96,11 +96,28 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
+if (config.port === config.teltonikaPort) {
+  console.error(
+    `[config:error] PORT (${config.port}) and TELTONIKA_PORT (${config.teltonikaPort}) cannot be the same. Set PORT=5999 and TELTONIKA_PORT=5027 in your environment variables.`
+  );
+  process.exit(1);
+}
+
 const jobs = startScheduledJobs(io);
 const teltonikaServer = startTeltonikaServer({
   port: config.teltonikaPort,
   host: config.host,
   io,
+});
+
+teltonikaServer.on('error', (err) => {
+  console.error(`[teltonika:error] Failed to bind ${config.host}:${config.teltonikaPort}: ${err.message}`);
+  process.exit(1);
+});
+
+server.on('error', (err) => {
+  console.error(`[server:error] Failed to bind ${config.host}:${config.port}: ${err.message}`);
+  process.exit(1);
 });
 
 server.listen(config.port, config.host, () => {
